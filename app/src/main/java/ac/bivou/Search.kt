@@ -10,7 +10,8 @@ import kotlin.math.ln
 
 private const val QUERY = """
     SELECT title, detail, kind, rank, lat, lon FROM names JOIN entries ON id = docid
-    WHERE names MATCH ? ORDER BY rank DESC LIMIT 400
+    WHERE names MATCH ?
+    ORDER BY rank DESC, (lat - ?) * (lat - ?) + (lon - ?) * (lon - ?) / 2 LIMIT 400
 """
 
 private val marks = Regex("\\p{Mn}+")
@@ -36,7 +37,7 @@ suspend fun search(databases: List<File>, text: String, near: LatLng?): List<Spo
     if (folded.length < 2) return emptyList()
 
     return withContext(Dispatchers.IO) {
-        databases.flatMap { query(it, folded) }
+        databases.flatMap { query(it, folded, near) }
             .sortedByDescending { (spot, rank) -> relevance(spot, rank, folded, near) }
             .map { it.first }
             .distinctBy { it.title to it.detail }
@@ -52,13 +53,16 @@ private fun relevance(spot: Spot, rank: Int, query: String, near: LatLng?): Doub
     return rank + exact + prefix - 8 * ln(1 + kilometers)
 }
 
-private fun query(file: File, folded: String): List<Pair<Spot, Int>> {
+private fun query(file: File, folded: String, near: LatLng?): List<Pair<Spot, Int>> {
     if (!file.exists()) return emptyList()
     val match = folded.split(" ").joinToString(" ") { "$it*" }
+    val latitude = (near?.latitude ?: 0.0).toString()
+    val longitude = (near?.longitude ?: 0.0).toString()
+    val arguments = arrayOf(match, latitude, latitude, longitude, longitude)
     val database =
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
     return database.use {
-        it.rawQuery(QUERY, arrayOf(match)).use { rows ->
+        it.rawQuery(QUERY, arguments).use { rows ->
             generateSequence { rows.takeIf { rows.moveToNext() } }
                 .map { row ->
                     val position = LatLng(row.getDouble(4), row.getDouble(5))

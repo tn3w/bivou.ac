@@ -40,8 +40,10 @@ class RegionsTest {
 
     private fun regions() = Regions(File(temporary.root, "regions"), url)
 
-    private fun region(sha256: String) =
-        Region("a", "A", "2026-12-22", archive.size.toLong(), sha256, 1.0, 1.0, 2.0, 2.0)
+    private fun region(sha256: String): Region {
+        val bytes = archive.size.toLong()
+        return Region("a", "A", "a.zip", "2026-12-22", bytes, sha256, 1.0, 1.0, 2.0, 2.0)
+    }
 
     private fun archiveDigest() =
         digest(temporary.newFile().apply { writeBytes(archive) })

@@ -3,16 +3,21 @@ import hashlib
 import json
 import sqlite3
 import subprocess
+import sys
 import unicodedata
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from functools import cache
 from math import cos, hypot, radians
 from pathlib import Path
 
 import osmium
 
+INDEX = "https://download.geofabrik.de/index-v1.json"
+MAPS = "https://build.protomaps.com/{:%Y%m%d}.pmtiles"
+LARGEST = 2 * 1024**3
+SOURCES = ("osm", "camptocamp", "kartevonmorgen", "refuges", "watrify")
 ORDER = [
     "shelter",
     "camping",
@@ -47,6 +52,8 @@ KINDS = [
     ("shop", "*", "place", 30),
     ("aeroway", "aerodrome", "place", 70),
 ]
+TAGS = {"name", "addr:city", "addr:street", "addr:housenumber"}
+TAGS |= {key for key, *_ in KINDS}
 SEARCH = """
     CREATE TABLE entries (
         id INTEGER PRIMARY KEY, title TEXT, detail TEXT, kind TEXT, rank INTEGER,
@@ -56,7 +63,6 @@ SEARCH = """
 """
 PLACES = """
     SELECT name, lat, lon, categories, free, water, shelter, sources FROM places
-    WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
 """
 
 
@@ -64,18 +70,47 @@ def run(*command, output=None):
     subprocess.run([str(part) for part in command], check=True, stdout=output)
 
 
-def build_map(region, maps, target):
+def read_region(identifier):
+    with urllib.request.urlopen(INDEX) as response:
+        features = json.load(response)["features"]
+    area = next(f for f in features if f["properties"]["id"] == identifier)
+    points = [
+        point
+        for polygon in area["geometry"]["coordinates"]
+        for ring in polygon
+        for point in ring
+    ]
+    longitudes, latitudes = zip(*points)
+    region = {
+        "id": identifier,
+        "name": area["properties"]["name"],
+        "south": min(latitudes),
+        "west": min(longitudes),
+        "north": max(latitudes),
+        "east": max(longitudes),
+    }
+    return region, area
+
+
+def newest_maps():
+    for age in range(7):
+        url = MAPS.format(date.today() - timedelta(days=age))
+        check = subprocess.run(["pmtiles", "show", url], capture_output=True, check=False)
+        if check.returncode == 0:
+            return url
+    raise SystemExit("no recent Protomaps build found")
+
+
+def build_map(area, work, target):
+    outline = work / "outline.geojson"
+    outline.write_text(json.dumps({**area, "properties": {}}))
+    run("pmtiles", "extract", newest_maps(), target,
+        f"--region={outline}", "--maxzoom=14")  # fmt: skip
+
+
+def build_roads(region, extract, work, target):
+    config, elevation = work / "valhalla.json", work / "elevation"
     box = ",".join(str(region[side]) for side in ("west", "south", "east", "north"))
-    run("pmtiles", "extract", maps, target, f"--bbox={box}", "--maxzoom=14")
-
-
-def build_roads(region, work, target):
-    extract, config = work / "extract.osm.pbf", work / "valhalla.json"
-    if not extract.exists():
-        urllib.request.urlretrieve(region["extract"], extract)
-
-    box = ",".join(str(region[side]) for side in ("west", "south", "east", "north"))
-    elevation = work / "elevation"
     run("valhalla_build_elevation", "--from-bbox", box,
         "--outdir", elevation, "--decompress")  # fmt: skip
     with config.open("w") as file:
@@ -114,10 +149,15 @@ def feature(row):
     }
 
 
-def build_places(region, database, target):
-    box = [region[side] for side in ("south", "north", "west", "east")]
-    features = [feature(row) for row in sqlite3.connect(database).execute(PLACES, box)]
-    collection = {"type": "FeatureCollection", "features": features}
+def build_places(region, extract, bivouac, work, target):
+    sides = ("south", "west", "north", "east")
+    box = ",".join(str(region[side]) for side in sides)
+    run(sys.executable, bivouac / "fetch.py", *SOURCES, f"--bbox={box}",
+        "--extract", extract, "--out", work / "raw")  # fmt: skip
+    run(sys.executable, bivouac / "unify.py", "--published", "--out", work)
+
+    rows = sqlite3.connect(work / "bivouac.gpkg").execute(PLACES)
+    collection = {"type": "FeatureCollection", "features": [feature(r) for r in rows]}
     target.write_text(json.dumps(collection, ensure_ascii=False))
 
 
@@ -145,7 +185,8 @@ def spots(extract):
         points = [node.location for node in nodes if node.location.valid()]
         if points:
             middle = points[len(points) // 2]
-            yield dict(entity.tags), middle.lat, middle.lon
+            tags = {tag.k: tag.v for tag in entity.tags if tag.k in TAGS}
+            yield tags, middle.lat, middle.lon
 
 
 def entries(extract, region):
@@ -211,43 +252,45 @@ def build_search(region, extract, target):
 
 
 def pack(region, work, out):
-    files = [
-        work / name
-        for name in ("map.pmtiles", "roads.tar", "places.geojson", "search.db")
-    ]
-    archive = out / f"{region['id']}.zip"
+    archive = work / "region.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as target:
-        for file in files:
-            target.write(file, file.name)
+        for name in ("map.pmtiles", "roads.tar", "places.geojson", "search.db"):
+            target.write(work / name, name)
+    if archive.stat().st_size >= LARGEST:
+        raise SystemExit(f"{region['id']} is too large for a GitHub release")
 
-    data = archive.read_bytes()
-    kept = {key: value for key, value in region.items() if key != "extract"}
-    return {
-        **kept,
+    with archive.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    entry = {
+        **region,
+        "file": f"{region['id']}-{digest[:8]}.zip",
         "updated": date.today().isoformat(),
-        "bytes": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": archive.stat().st_size,
+        "sha256": digest,
     }
+    archive.rename(out / entry["file"])
+    (out / f"{region['id']}.json").write_text(json.dumps(entry))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build the offline regions of the app")
-    parser.add_argument("--places", type=Path, required=True, help="bivouac.gpkg")
-    parser.add_argument("--maps", required=True, help="Protomaps build, file or URL")
+    parser = argparse.ArgumentParser(description="Build one offline region of the app")
+    parser.add_argument("region", help="Geofabrik id, for example bremen")
+    parser.add_argument("--bivouac", type=Path, default=Path("bivouac"))
     parser.add_argument("--out", type=Path, default=Path("build/regions"))
     arguments = parser.parse_args()
 
-    index = []
-    for region in json.loads(Path(__file__).with_name("regions.json").read_text()):
-        work = arguments.out / "work" / region["id"]
-        work.mkdir(parents=True, exist_ok=True)
-        work = work.resolve()
-        build_map(region, arguments.maps, work / "map.pmtiles")
-        build_roads(region, work, work / "roads.tar")
-        build_places(region, arguments.places, work / "places.geojson")
-        build_search(region, work / "extract.osm.pbf", work / "search.db")
-        index.append(pack(region, work, arguments.out))
-    (arguments.out / "regions.json").write_text(json.dumps(index, indent=2))
+    region, area = read_region(arguments.region)
+    work = (arguments.out / "work" / region["id"]).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    extract = work / "extract.osm.pbf"
+    if not extract.exists():
+        urllib.request.urlretrieve(area["properties"]["urls"]["pbf"], extract)
+
+    build_places(region, extract, arguments.bivouac, work, work / "places.geojson")
+    build_search(region, extract, work / "search.db")
+    build_map(area, work, work / "map.pmtiles")
+    build_roads(region, extract, work, work / "roads.tar")
+    pack(region, work, arguments.out)
 
 
 if __name__ == "__main__":

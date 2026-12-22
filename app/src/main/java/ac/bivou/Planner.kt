@@ -14,31 +14,32 @@ class RouteProblem(@param:StringRes val text: Int) : Exception()
 
 class Planner(private val context: Context, private val regions: Regions) {
     private val mutex = Mutex()
-    private var current: Pair<Region, Router>? = null
+    private val routers = mutableMapOf<Region, Router>()
 
     suspend fun route(trip: Trip): Route = withContext(Dispatchers.Default) {
         mutex.withLock {
-            val region = regions.installed()
-                .find { it.contains(trip.start) && it.contains(trip.goal) }
-                ?: throw RouteProblem(R.string.no_region)
-            try {
-                routerFor(region).route(trip, Locale.getDefault().toLanguageTag())
-            } catch (_: ValhallaException) {
-                throw RouteProblem(R.string.no_route)
-            }
+            val suitable = regions.installed()
+                .filter { it.contains(trip.start) && it.contains(trip.goal) }
+            if (suitable.isEmpty()) throw RouteProblem(R.string.no_region)
+            suitable.mapNotNull { route(trip, it) }
+                .minByOrNull { it.metersFrom(trip.start) + it.metersShortOf(trip.goal) }
+                ?: throw RouteProblem(R.string.no_route)
         }
     }
 
     suspend fun release() = mutex.withLock {
-        current?.second?.close()
-        current = null
+        routers.values.forEach { it.close() }
+        routers.clear()
     }
 
-    private fun routerFor(region: Region): Router {
-        current?.let { (known, router) -> if (known == region) return router }
-        current?.second?.close()
-        val router = Router(context, File(regions.folder(region), "roads.tar"))
-        current = region to router
-        return router
+    private fun route(trip: Trip, region: Region): Route? {
+        val router = routers.getOrPut(region) {
+            Router(context, File(regions.folder(region), "roads.tar"))
+        }
+        return try {
+            router.route(trip, Locale.getDefault().toLanguageTag())
+        } catch (_: ValhallaException) {
+            null
+        }
     }
 }

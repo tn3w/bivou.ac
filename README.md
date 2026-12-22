@@ -24,17 +24,21 @@ A place on the map says nothing about whether you may sleep there. Early develop
 
 ## Regions
 
-A region is a ZIP with `map.pmtiles`, `roads.tar`, `places.geojson` and `search.db`, listed
-in `regions.json` with size and checksum. Regions are defined in
-[`scripts/regions.json`](scripts/regions.json). Building them needs
-[`pmtiles`](https://github.com/protomaps/go-pmtiles) and `bivouac.gpkg` from the bivouac
-database.
+A region is a ZIP with `map.pmtiles`, `roads.tar`, `places.geojson` and `search.db`. The
+[regions workflow](.github/workflows/regions.yml) builds every region in
+[`scripts/regions.json`](scripts/regions.json) once a week and updates the one release
+[`regions`](https://github.com/tn3w/bivou.ac/releases/tag/regions) in place. The app reads
+`regions.json` there. A new region is one more [Geofabrik](https://download.geofabrik.de) id.
+
+To build one yourself you need [`pmtiles`](https://github.com/protomaps/go-pmtiles) and the
+bivouac database code:
 
 ```sh
+git clone https://github.com/tn3w/bivouac
 python -m venv .venv && . .venv/bin/activate
-pip install -r scripts/requirements.txt
-python scripts/regions.py --places bivouac.gpkg \
-  --maps https://build.protomaps.com/20261222.pmtiles
+pip install -r scripts/requirements.txt -r bivouac/requirements.txt
+python scripts/regions.py bremen
+jq -s . build/regions/*.json > /tmp/regions.json && mv /tmp/regions.json build/regions
 ```
 
 To test local regions, serve `build/regions` with a server that supports range requests and

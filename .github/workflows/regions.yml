@@ -1,0 +1,95 @@
+name: Regions
+
+on:
+  schedule:
+    - cron: "0 3 * * 3"
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: JSON list of regions, empty for all
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: regions
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      regions: ${{ steps.list.outputs.regions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        env:
+          CHOSEN: ${{ inputs.regions }}
+        run: |
+          regions="$(jq -c . <<< "${CHOSEN:-$(cat scripts/regions.json)}")"
+          echo "regions=$regions" >> "$GITHUB_OUTPUT"
+      - run: |
+          gh release view regions || gh release create regions --latest=false \
+            --title "Offline maps" --notes-file scripts/release.md
+          gh release edit regions --notes-file scripts/release.md
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ${{ fromJson(needs.prepare.outputs.regions) }}
+    env:
+      PMTILES: https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz
+      PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tn3w/bivouac
+          path: bivouac
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r scripts/requirements.txt -r bivouac/requirements.txt
+      - name: Install pmtiles
+        run: |
+          curl -fsSL --retry 5 -o pmtiles.tar.gz "$PMTILES"
+          echo "$PMTILES_SHA256  pmtiles.tar.gz" | sha256sum -c -
+          sudo tar xzf pmtiles.tar.gz -C /usr/local/bin pmtiles
+      - run: python scripts/regions.py "$REGION"
+        env:
+          REGION: ${{ matrix.region }}
+      - run: gh release upload regions build/regions/*.zip --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: region-${{ matrix.region }}
+          path: build/regions/*.json
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: region-*
+          path: new
+          merge-multiple: true
+      - name: List new regions, keep the others and delete replaced files
+        run: |
+          gh release download regions -p regions.json -O old.json || echo "[]" > old.json
+          jq -s '.[0] as $old | .[1:] + $old | unique_by(.id)' old.json new/*.json \
+            > regions.json
+          gh release upload regions regions.json --clobber
+
+          gh release view regions --json assets --jq '.assets[].name' | grep '\.zip$' |
+            grep -vxFf <(jq -r '.[].file' regions.json) |
+            xargs -r -n 1 gh release delete-asset regions --yes

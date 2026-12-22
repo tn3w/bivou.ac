@@ -19,6 +19,7 @@ import java.util.zip.ZipInputStream
 data class Region(
     val id: String,
     val name: String,
+    val file: String,
     val updated: String,
     val bytes: Long,
     val sha256: String,
@@ -81,7 +82,7 @@ class Regions(private val folder: File, private val url: String) {
     ) {
         if (target.length() >= region.bytes) return
 
-        val connection = open("$url/${region.id}.zip", target.length())
+        val connection = open("$url/${region.file}", target.length())
         val resumed = connection.responseCode == HttpURLConnection.HTTP_PARTIAL
         var written = if (resumed) target.length() else 0L
         connection.inputStream.use { input ->
