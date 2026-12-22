@@ -27,13 +27,22 @@ fun Context.isPreciseLocationAllowed() =
 suspend fun Context.currentPosition(): LatLng? {
     if (!isLocationAllowed()) return null
     val manager = getSystemService(LocationManager::class.java)
-    val known = manager.getProviders(true).mapNotNull(manager::getLastKnownLocation)
-    val latest = known.maxByOrNull { it.elapsedRealtimeNanos }
+    val latest = manager.latestLocation()
     if (latest != null && latest.isFresh()) return latest.toLatLng()
 
     val found = withTimeoutOrNull(10_000) { manager.nextLocation() } ?: latest
     return found?.toLatLng()
 }
+
+fun Context.lastPosition(): LatLng? {
+    if (!isLocationAllowed()) return null
+    return getSystemService(LocationManager::class.java).latestLocation()?.toLatLng()
+}
+
+@SuppressLint("MissingPermission")
+private fun LocationManager.latestLocation(): Location? = getProviders(true)
+    .mapNotNull(::getLastKnownLocation)
+    .maxByOrNull { it.elapsedRealtimeNanos }
 
 private fun Location.isFresh() =
     SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos < 10_000_000_000

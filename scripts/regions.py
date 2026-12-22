@@ -73,24 +73,26 @@ def download(url, target):
     run("curl", "-fsSL", "--retry", "8", "--retry-all-errors", "-o", target, url)
 
 
+def bounds(ring):
+    longitudes, latitudes = zip(*ring)
+    return min(latitudes), min(longitudes), max(latitudes), max(longitudes)
+
+
 def read_region(identifier, index):
     download(INDEX, index)
     features = json.loads(index.read_text())["features"]
     area = next(f for f in features if f["properties"]["id"] == identifier)
-    points = [
-        point
-        for polygon in area["geometry"]["coordinates"]
-        for ring in polygon
-        for point in ring
-    ]
-    longitudes, latitudes = zip(*points)
+    boxes = [bounds(polygon[0]) for polygon in area["geometry"]["coordinates"]]
+    south, west, north, east = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
     region = {
         "id": identifier,
         "name": area["properties"]["name"],
-        "south": min(latitudes),
-        "west": min(longitudes),
-        "north": max(latitudes),
-        "east": max(longitudes),
+        "south": min(box[0] for box in boxes),
+        "west": min(box[1] for box in boxes),
+        "north": max(box[2] for box in boxes),
+        "east": max(box[3] for box in boxes),
+        "lat": (south + north) / 2,
+        "lon": (west + east) / 2,
     }
     return region, area
 

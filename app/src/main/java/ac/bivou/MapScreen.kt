@@ -72,7 +72,10 @@ fun MapScreen(model: MapViewModel = viewModel()) {
         val region = state.installed.firstOrNull() ?: return@LaunchedEffect
         val camera = map?.cameraPosition?.target ?: return@LaunchedEffect
         if (state.installed.any { it.contains(camera) }) return@LaunchedEffect
-        map?.moveCamera(CameraUpdateFactory.newLatLngZoom(region.center, 12.0))
+        val start = context.lastPosition()
+            ?.takeIf { position -> state.installed.any { it.contains(position) } }
+        val target = start ?: region.center
+        map?.moveCamera(CameraUpdateFactory.newLatLngZoom(target, 13.0))
     }
     LaunchedEffect(state.goal, state.start) {
         val needsLocation = state.goal != null && state.start == null

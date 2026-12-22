@@ -27,8 +27,10 @@ data class Region(
     val west: Double,
     val north: Double,
     val east: Double,
+    val lat: Double = (south + north) / 2,
+    val lon: Double = (west + east) / 2,
 ) {
-    val center get() = LatLng((south + north) / 2, (west + east) / 2)
+    val center get() = LatLng(lat, lon)
 
     fun contains(point: LatLng) =
         point.latitude in south..north && point.longitude in west..east
