@@ -5,7 +5,6 @@ import sqlite3
 import subprocess
 import sys
 import unicodedata
-import urllib.request
 import zipfile
 from datetime import date, timedelta
 from functools import cache
@@ -70,9 +69,13 @@ def run(*command, output=None):
     subprocess.run([str(part) for part in command], check=True, stdout=output)
 
 
-def read_region(identifier):
-    with urllib.request.urlopen(INDEX) as response:
-        features = json.load(response)["features"]
+def download(url, target):
+    run("curl", "-fsSL", "--retry", "8", "--retry-all-errors", "-o", target, url)
+
+
+def read_region(identifier, index):
+    download(INDEX, index)
+    features = json.loads(index.read_text())["features"]
     area = next(f for f in features if f["properties"]["id"] == identifier)
     points = [
         point
@@ -279,12 +282,12 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("build/regions"))
     arguments = parser.parse_args()
 
-    region, area = read_region(arguments.region)
-    work = (arguments.out / "work" / region["id"]).resolve()
+    work = (arguments.out / "work" / arguments.region).resolve()
     work.mkdir(parents=True, exist_ok=True)
+    region, area = read_region(arguments.region, work / "index.json")
     extract = work / "extract.osm.pbf"
     if not extract.exists():
-        urllib.request.urlretrieve(area["properties"]["urls"]["pbf"], extract)
+        download(area["properties"]["urls"]["pbf"], extract)
 
     build_places(region, extract, arguments.bivouac, work, work / "places.geojson")
     build_search(region, extract, work / "search.db")
