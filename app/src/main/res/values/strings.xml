@@ -40,8 +40,8 @@
     <string name="hours">%1$d:%2$02d h</string>
     <string name="minutes">%1$d min</string>
     <string name="ferry_warning">Uses a ferry. Timetable unknown: check that it runs.</string>
-    <string name="no_region">Start and destination must be in one downloaded map.</string>
-    <string name="no_route">No route found.</string>
+    <string name="no_region">Download the maps of start and destination first.</string>
+    <string name="no_route">No route found. A map in between may be missing.</string>
     <string name="no_connection">Could not load the maps. Check your connection.</string>
     <string name="download_failed">Download failed. It continues where it stopped.</string>
     <string name="gap_warning">Route ends %1$d m before the goal. The rest may be pathless, difficult or closed.</string>
@@ -75,4 +75,5 @@
     <string name="sources">Sources: %1$s</string>
     <string name="less_climbing">%1$d m less climbing than the fast route</string>
     <string name="least_climbing">The fast route already climbs least.</string>
+    <string name="outdated_region">Update your offline maps to route between them.</string>
 </resources>

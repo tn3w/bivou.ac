@@ -39,8 +39,8 @@
     <string name="hours">%1$d:%2$02d h</string>
     <string name="minutes">%1$d Min.</string>
     <string name="ferry_warning">Nutzt eine Fähre. Fahrplan unbekannt: Prüfe, ob sie fährt.</string>
-    <string name="no_region">Start und Ziel müssen in einer geladenen Karte liegen.</string>
-    <string name="no_route">Keine Route gefunden.</string>
+    <string name="no_region">Lade zuerst die Karten von Start und Ziel.</string>
+    <string name="no_route">Keine Route gefunden. Vielleicht fehlt eine Karte dazwischen.</string>
     <string name="no_connection">Karten konnten nicht geladen werden. Prüfe die Verbindung.</string>
     <string name="download_failed">Download fehlgeschlagen. Er wird beim nächsten Mal fortgesetzt.</string>
     <string name="gap_warning">Die Route endet %1$d m vor dem Ziel. Der Rest kann weglos, schwierig oder gesperrt sein.</string>
@@ -74,4 +74,5 @@
     <string name="sources">Quellen: %1$s</string>
     <string name="less_climbing">%1$d m weniger Anstieg als die schnelle Route</string>
     <string name="least_climbing">Die schnelle Route hat schon den geringsten Anstieg.</string>
+    <string name="outdated_region">Aktualisiere deine Offline-Karten für Routen zwischen ihnen.</string>
 </resources>

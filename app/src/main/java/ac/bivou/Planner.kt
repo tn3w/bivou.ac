@@ -7,22 +7,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
 class RouteProblem(@param:StringRes val text: Int) : Exception()
 
 class Planner(private val context: Context, private val regions: Regions) {
     private val mutex = Mutex()
-    private val routers = mutableMapOf<Region, Router>()
+    private val routers = mutableMapOf<String, Router>()
 
     suspend fun route(trip: Trip): Route = withContext(Dispatchers.Default) {
         mutex.withLock {
-            val suitable = regions.installed()
-                .filter { it.contains(trip.start) && it.contains(trip.goal) }
-            if (suitable.isEmpty()) throw RouteProblem(R.string.no_region)
-            suitable.mapNotNull { route(trip, it) }
-                .minByOrNull { it.metersFrom(trip.start) + it.metersShortOf(trip.goal) }
+            val installed = regions.installed()
+            if (!installed.cover(trip)) throw RouteProblem(R.string.no_region)
+            val networks = installed.groupBy {
+                it.network
+            }.filterValues { it.cover(trip) }
+            if (networks.isEmpty()) throw RouteProblem(R.string.outdated_region)
+
+            networks.keys.firstNotNullOfOrNull { route(trip, it) }
                 ?: throw RouteProblem(R.string.no_route)
         }
     }
@@ -32,10 +34,8 @@ class Planner(private val context: Context, private val regions: Regions) {
         routers.clear()
     }
 
-    private fun route(trip: Trip, region: Region): Route? {
-        val router = routers.getOrPut(region) {
-            Router(context, File(regions.folder(region), "roads.tar"))
-        }
+    private fun route(trip: Trip, network: String): Route? {
+        val router = routers.getOrPut(network) { Router(context, regions.roads(network)) }
         return try {
             router.route(trip, Locale.getDefault().toLanguageTag())
         } catch (_: ValhallaException) {
@@ -43,3 +43,6 @@ class Planner(private val context: Context, private val regions: Regions) {
         }
     }
 }
+
+fun List<Region>.cover(trip: Trip) =
+    any { it.contains(trip.start) } && any { it.contains(trip.goal) }

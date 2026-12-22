@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 
 data class Fix(
     val position: LatLng,
@@ -103,15 +104,18 @@ fun bearing(from: LatLng, to: LatLng): Double {
 
 class OffRouteDetector(private val mode: Mode) {
     private var misses = 0
+    private var nearest = Double.MAX_VALUE
 
     fun isLost(progress: Progress, fix: Fix): Boolean {
         val corridor = (if (mode.isMotorized) 35.0 else 20.0) + fix.accuracy
-        misses = if (progress.offset > corridor) misses + 1 else 0
+        nearest = min(nearest, progress.offset)
+        misses = if (progress.offset > nearest + corridor) misses + 1 else 0
         return misses >= MISSES
     }
 
     fun reset() {
         misses = 0
+        nearest = Double.MAX_VALUE
     }
 
     private companion object {

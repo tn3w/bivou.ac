@@ -5,6 +5,7 @@ places, routes and elevation then work without internet. No account, no ads, no 
 
 - **From A to B** by car, motorbike, bike or on foot, calculated on the phone with
   [Valhalla](https://github.com/valhalla/valhalla): fast, scenic, short or less climbing
+- **Across borders:** downloaded regions work as one road network
 - **Live navigation** with voice, arrival time and automatic rerouting, also with the screen
   off
 - **Search** for towns, stations, streets, addresses and places without internet
@@ -24,21 +25,24 @@ A place on the map says nothing about whether you may sleep there. Early develop
 
 ## Regions
 
-A region is a ZIP with `map.pmtiles`, `roads.tar`, `places.geojson` and `search.db`. The
-[regions workflow](.github/workflows/regions.yml) builds every region in
-[`scripts/regions.json`](scripts/regions.json) once a week and updates the one release
-[`regions`](https://github.com/tn3w/bivou.ac/releases/tag/regions) in place. The app reads
-`regions.json` there. A new region is one more [Geofabrik](https://download.geofabrik.de) id.
+A region is a ZIP with `map.pmtiles`, `places.geojson`, `search.db` and road tiles. Regions
+of one network, such as the German states, are cut from the same road graph. The app joins
+the tiles of all installed regions, so routes cross their borders.
 
-To build one yourself you need [`pmtiles`](https://github.com/protomaps/go-pmtiles) and the
-bivouac database code:
+The [regions workflow](.github/workflows/regions.yml) builds everything in
+[`scripts/regions.geojson`](scripts/regions.geojson) once a week and updates the one release
+[`regions`](https://github.com/tn3w/bivou.ac/releases/tag/regions) in place. The app reads
+`regions.json` there.
+
+To build a network yourself you need [`pmtiles`](https://github.com/protomaps/go-pmtiles)
+and the bivouac database code:
 
 ```sh
 git clone https://github.com/tn3w/bivouac
 python -m venv .venv && . .venv/bin/activate
 pip install -r scripts/requirements.txt -r bivouac/requirements.txt
-python scripts/regions.py bremen
-jq -s . build/regions/*.json > /tmp/regions.json && mv /tmp/regions.json build/regions
+python scripts/regions.py andorra
+jq -s . build/regions/andorra.json > build/regions/regions.json
 ```
 
 To test local regions, serve `build/regions` with a server that supports range requests and

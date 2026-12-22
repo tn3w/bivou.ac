@@ -1,6 +1,7 @@
 package ac.bivou
 
 import android.content.Context
+import com.valhalla.config.models.ValhallaConfig
 import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.config.ValhallaConfigFactory
 import kotlinx.serialization.json.JsonObject
@@ -34,8 +35,7 @@ data class Trip(
 )
 
 class Router(context: Context, roads: File) : Closeable {
-    private val valhalla =
-        Valhalla(context, ValhallaConfigFactory.usingTileExtract(roads.absolutePath))
+    private val valhalla = Valhalla(context, config(roads))
 
     fun route(trip: Trip, language: String): Route {
         if (trip.style != Style.Flat) return routes(trip, language, 0).first()
@@ -48,6 +48,12 @@ class Router(context: Context, roads: File) : Closeable {
         parseRoutes(valhalla.routeRaw(routeRequest(trip, language, alternates)))
 
     override fun close() = valhalla.close()
+}
+
+private fun config(roads: File): ValhallaConfig {
+    val config = ValhallaConfigFactory.usingTilesDir(roads.absolutePath)
+    val mjolnir = config.mjolnir?.copy(maxCacheSize = 200_000_000, useLruMemCache = true)
+    return config.copy(mjolnir = mjolnir)
 }
 
 fun routeRequest(trip: Trip, language: String, alternates: Int = 0) = buildJsonObject {

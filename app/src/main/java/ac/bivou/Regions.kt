@@ -12,6 +12,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -20,6 +21,7 @@ data class Region(
     val id: String,
     val name: String,
     val file: String,
+    val network: String,
     val updated: String,
     val bytes: Long,
     val sha256: String,
@@ -40,6 +42,8 @@ class Regions(private val folder: File, private val url: String) {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun folder(region: Region) = File(folder, region.id)
+
+    fun roads(network: String) = File(folder, "roads/$network")
 
     fun installed(): List<Region> = folder.listFiles().orEmpty()
         .map { File(it, INFO) }
@@ -69,13 +73,30 @@ class Regions(private val folder: File, private val url: String) {
             val unpacked = File(folder, "${region.id}.new")
             unpacked.deleteRecursively()
             unzip(archive, unpacked)
-            File(unpacked, INFO).writeText(json.encodeToString(region))
             archive.delete()
             delete(region)
             check(unpacked.renameTo(folder(region))) { "could not install ${region.id}" }
+            File(folder(region), INFO).writeText(json.encodeToString(region))
+            joinRoads()
         }
 
-    fun delete(region: Region) = folder(region).deleteRecursively()
+    fun delete(region: Region) {
+        folder(region).deleteRecursively()
+        joinRoads()
+    }
+
+    @Synchronized
+    private fun joinRoads() {
+        File(folder, "roads").deleteRecursively()
+        installed().forEach { region ->
+            val tiles = File(folder(region), "roads")
+            tiles.walk().filter { it.isFile }.forEach { tile ->
+                val link = File(roads(region.network), tile.relativeTo(tiles).path)
+                link.parentFile?.mkdirs()
+                if (!link.exists()) Files.createSymbolicLink(link.toPath(), tile.toPath())
+            }
+        }
+    }
 
     private suspend fun download(
         region: Region,
@@ -133,7 +154,11 @@ fun unzip(archive: File, target: File) {
     target.mkdirs()
     ZipInputStream(archive.inputStream().buffered()).use { zip ->
         generateSequence { zip.nextEntry }.forEach { entry ->
-            val file = File(target, File(entry.name).name)
+            val file = File(target, entry.name)
+            if (!file.canonicalFile.startsWith(target.canonicalFile)) {
+                throw IOException("unsafe path ${entry.name}")
+            }
+            file.parentFile?.mkdirs()
             file.outputStream().use { zip.copyTo(it) }
         }
     }

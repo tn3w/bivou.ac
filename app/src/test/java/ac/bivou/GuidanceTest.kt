@@ -58,9 +58,21 @@ class GuidanceTest {
         val progress = follow(route, away, 500.0)
 
         assertEquals(away.position, progress.position)
+        assertFalse(detector.isLost(follow(route, fix(0.0, 0.005), 500.0), away))
         assertFalse(detector.isLost(progress, away))
         assertFalse(detector.isLost(progress, away))
         assertTrue(detector.isLost(progress, away))
+    }
+
+    @Test
+    fun aStartAwayFromTheRouteIsNotLostUntilTheGapGrows() {
+        val detector = OffRouteDetector(Mode.Car)
+        val start = fix(0.001, 0.0)
+        val further = fix(0.002, 0.0)
+
+        repeat(5) { assertFalse(detector.isLost(follow(route, start, 0.0), start)) }
+        repeat(2) { assertFalse(detector.isLost(follow(route, further, 0.0), further)) }
+        assertTrue(detector.isLost(follow(route, further, 0.0), further))
     }
 
     @Test

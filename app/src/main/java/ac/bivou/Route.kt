@@ -30,8 +30,6 @@ data class Route(
     val distances: List<Double> = points.zipWithNext(::metersBetween)
         .runningFold(0.0) { total, length -> total + length }
 
-    fun metersFrom(start: LatLng) = metersBetween(start, points.first()).toInt()
-
     fun metersShortOf(goal: LatLng) = metersBetween(points.last(), goal).toInt()
 }
 

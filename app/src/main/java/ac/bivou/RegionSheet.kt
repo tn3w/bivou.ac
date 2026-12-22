@@ -68,10 +68,14 @@ private fun RegionRow(region: Region, state: MapState, model: MapViewModel) {
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(region.name) },
         supportingContent = {
-            if (progress != null) {
-                LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
-            } else {
-                Text(stringResource(R.string.region_size, size, region.updated))
+            when {
+                progress == null ->
+                    Text(stringResource(R.string.region_size, size, region.updated))
+
+                progress < 1 ->
+                    LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+
+                else -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         trailingContent = {
