@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Bivouac" parent="android:Theme.Material.NoActionBar" />
+</resources>

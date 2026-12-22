@@ -1,0 +1,14 @@
+[
+  {
+    "id": "andorra",
+    "name": "Andorra",
+    "extract": "https://download.geofabrik.de/europe/andorra-latest.osm.pbf",
+    "south": 42.42, "west": 1.40, "north": 42.66, "east": 1.80
+  },
+  {
+    "id": "bremen",
+    "name": "Bremen",
+    "extract": "https://download.geofabrik.de/europe/germany/bremen-latest.osm.pbf",
+    "south": 53.00, "west": 8.48, "north": 53.61, "east": 8.99
+  }
+]
